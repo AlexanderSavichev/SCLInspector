@@ -85,6 +85,13 @@ public class SclReader
         }
 
         var resultList = new List<ProtectionSettings>();
+
+        var dataObjectsWithTypes = FindExtendedDataObjectsInIed(xml, iedName);
+        var nodesWithStrVal = dataObjectsWithTypes
+            .Where(dataObject => dataObject.Name == "StrVal")
+            .Select(dataObject => dataObject.LogicalNodeReference)
+            .ToHashSet();
+        
         var document = XDocument.Parse(xml);
         ValidateXml(xml);
         var root = document.Root ?? throw new InvalidDataException("Root is missing");
@@ -102,13 +109,30 @@ public class SclReader
 
             foreach (var logicalDevice in logicalDevices)
             {
-                var nodes = logicalDevice.Elements()
-                    .Where(element => element.Name == ns + "LN" && ReadRequiredAttribute(element, "lnClass") == "PTOC");
+                var nodes = logicalDevice.Elements(ns + "LN")
+                    .Where(element =>
+                    {
+                        var lnClass = ReadRequiredAttribute(element, "lnClass");
+                        var nodePrefix = (string?)element.Attribute("prefix");
+                        if (String.IsNullOrWhiteSpace(nodePrefix))
+                        {
+                            nodePrefix = "";
+                        }
+                        var lnReference = iedName +
+                                          ReadRequiredAttribute(logicalDevice, "inst") + "/" +
+                                          nodePrefix +
+                                          lnClass +
+                                          ReadRequiredAttribute(element, "inst");
+                        return lnClass.StartsWith('P') && nodesWithStrVal.Contains(lnReference);
+
+                    });
 
                 foreach (var node in nodes)
                 {
                     var strValXElement = node.Elements(ns + "DOI")
                         .SingleOrDefault(element => ReadRequiredAttribute(element, "name") == "StrVal");
+
+                    float? strVal = null;
 
                     var strValText = strValXElement
                         ?.Elements(ns + "SDI")
@@ -119,10 +143,15 @@ public class SclReader
                         .FirstOrDefault(element =>
                             ((int?)element.Attribute("sGroup") ?? settingsGroup) == settingsGroup)
                         ?.Value;
-                    if (!float.TryParse(strValText, NumberStyles.Float, CultureInfo.InvariantCulture, out var strVal))
+                    if (strValText != null)
                     {
-                        throw new InvalidDataException("StrVal is invalid");
+                        if (!float.TryParse(strValText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parcedValue) || !float.IsFinite(parcedValue))
+                        {
+                            throw new InvalidDataException("StrVal is invalid");
+                        }
+                        strVal = parcedValue;
                     }
+                 
 
                     var strValUnit = strValXElement
                         ?.Elements(ns + "SDI")
@@ -163,7 +192,7 @@ public class SclReader
                         .SingleOrDefault(element => ReadRequiredAttribute(element, "name") == "f")
                         ?.Element(ns + "Val");
 
-
+                    long? delayVal = null;
                     var delayValText = node.Elements(ns + "DOI")
                         .SingleOrDefault(element => ReadRequiredAttribute(element, "name") == "OpDlTmms")
                         ?.Elements(ns + "DAI")
@@ -172,12 +201,16 @@ public class SclReader
                         .FirstOrDefault(element =>
                             ((int?)element.Attribute("sGroup") ?? settingsGroup) == settingsGroup)
                         ?.Value;
-                    if (!int.TryParse(delayValText, NumberStyles.Integer, CultureInfo.InvariantCulture,
-                            out var delayVal))
+                    if (delayValText != null)
                     {
-                        throw new InvalidDataException("DelayVal is invalid");
+                        if (!int.TryParse(delayValText, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                                out var parsedValue) || !float.IsFinite(parsedValue))
+                        {
+                            throw new InvalidDataException("DelayVal is invalid");
+                        }
+                        delayVal = parsedValue;
                     }
-
+                    
                     var nodePrefix = (string?)node.Attribute("prefix");
                     if (String.IsNullOrWhiteSpace(nodePrefix))
                     {
@@ -188,13 +221,77 @@ public class SclReader
                                    ReadRequiredAttribute(logicalDevice, "inst") + "/" +
                                    nodePrefix + ReadRequiredAttribute(node, "lnClass") +
                                    ReadRequiredAttribute(node, "inst");
-                    if (!float.IsFinite(strVal) || strVal < 0 || delayVal < 0)
+                    if (strVal < 0 || delayVal < 0)
                     {
                         throw new InvalidDataException($"StrVal or delayval of {nodeName} is lower than zero");
                     }
 
                     resultList.Add(new ProtectionSettings(nodeName, strVal, delayVal, resultUnit,
                         strValMin, strValMax, stepSize));
+                }
+            }
+        }
+
+        return resultList;
+    }
+
+    public List<SclDataObject> FindExtendedDataObjectsInIed(string xml, string iedName)
+    {
+        XNamespace ns = NameSpace;
+        var resultList = new List<SclDataObject>();
+        var document = XDocument.Parse(xml);
+        ValidateXml(xml);
+        var root = document.Root ?? throw new InvalidDataException("Root is missing");
+        var templates = root.Element(ns + "DataTypeTemplates") ?? throw new InvalidDataException("Template is missing");
+        var nodeTypesById = templates.Elements(ns + "LNodeType")
+            .ToDictionary(type => ReadRequiredAttribute(type, "id"));
+        var doTypeById = templates.Elements(ns + "DOType")
+            .ToDictionary(type => ReadRequiredAttribute(type, "id"));
+        var ied = root.Elements(ns + "IED").Where(element => ReadRequiredAttribute(element, "name") == iedName);
+        
+           foreach (var accessPoint in ied.Elements(ns + "AccessPoint"))
+        {
+            var logicalDevices = accessPoint
+                .Elements(ns + "Server")
+                .SelectMany(server => server.Elements(ns + "LDevice"));
+
+            foreach (var logicalDevice in logicalDevices)
+            {
+                var nodes = logicalDevice.Elements()
+                    .Where(element => element.Name == ns + "LN");
+
+                foreach (var node in nodes)
+                {
+                    var lnType = ReadRequiredAttribute(node, "lnType");
+                    if (!nodeTypesById.TryGetValue(lnType, out var nodeType))
+                    {
+                        throw new InvalidDataException($"LNodeType '{lnType}' not found");
+                    }
+                    var doElements = nodeType.Elements(ns + "DO").ToList();
+
+                    foreach (var doElement in doElements)
+                    {
+                        var doType =  ReadRequiredAttribute(doElement, "type");
+                        var objectName = ReadRequiredAttribute(doElement, "name");
+                        if (!doTypeById.TryGetValue(doType, out var doTypeTemplate))
+                        {
+                            throw new InvalidDataException($"DOType '{doType}' not found");
+                        }
+                        var daList = doTypeTemplate.Elements(ns + "DA").ToList();
+                        var cdc = ReadRequiredAttribute(doTypeTemplate, "cdc");
+                        var nodePrefix = (string?)node.Attribute("prefix");
+                        if (String.IsNullOrWhiteSpace(nodePrefix))
+                        {
+                            nodePrefix = "";
+                        }
+                        var nodeName = iedName +
+                                       ReadRequiredAttribute(logicalDevice, "inst") + "/" +
+                                       nodePrefix + ReadRequiredAttribute(node, "lnClass") +
+                                       ReadRequiredAttribute(node, "inst");
+                        var daAtributes = string.Join(", ", daList.Select(da =>
+                            $"{ReadRequiredAttribute(da, "name")}[{ReadRequiredAttribute(da, "fc")}]"));
+                        resultList.Add(new SclDataObject(nodeName, objectName,cdc, daAtributes));
+                    }
                 }
             }
         }

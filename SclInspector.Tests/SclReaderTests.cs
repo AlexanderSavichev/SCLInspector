@@ -7,6 +7,21 @@ namespace SclInspector.Tests;
 
 public class SclReaderTests
 {
+    private const string Templates = """
+                                     <DataTypeTemplates>
+                                         <LNodeType id="PTOC_T" lnClass="PTOC">
+                                             <DO name="StrVal" type="ASG_T"/>
+                                             <DO name="OpDlTmms" type="ING_T"/>
+                                         </LNodeType>
+                                         <DOType id="ASG_T" cdc="ASG">
+                                             <DA name="setMag" fc="SP"/>
+                                         </DOType>
+                                         <DOType id="ING_T" cdc="ING">
+                                             <DA name="setVal" fc="SP"/>
+                                         </DOType>
+                                     </DataTypeTemplates>
+                                     """;
+    
     [Fact]
     public void TestReaderUsesUnknown()
     {
@@ -74,36 +89,42 @@ public class SclReaderTests
         var path = Path.Combine(AppContext.BaseDirectory, "Samples", "project_307.scd");
         var xml = File.ReadAllText(path);
         var resultList = sclReader.ReadProtectionSettings(xml, "IED_T1", null);
-        Assert.Equal(2, resultList.Count);
+        Assert.Equal(5, resultList.Count);
         Assert.Equal("IED_T1PROT/PTOC1", resultList[0].LogicalNodeReference);
         Assert.Equal(955, resultList[0].PickupSetting);
         Assert.Equal(1500,  resultList[0].OperateDelayMs);
-        Assert.Equal("IED_T1PROT/PTOC2", resultList[1].LogicalNodeReference);
-        Assert.Equal(1671, resultList[1].PickupSetting);
-        Assert.Equal(1000,  resultList[1].OperateDelayMs);
+        Assert.Equal("IED_T1PROT/PIOC1", resultList[1].LogicalNodeReference);
+        Assert.Equal(4044, resultList[1].PickupSetting);
+        Assert.Equal(0,  resultList[1].OperateDelayMs);
+        Assert.Equal("IED_T1PROT/PDIF1", resultList[2].LogicalNodeReference);
+        Assert.Equal(124, resultList[2].PickupSetting);
+        Assert.Equal(0,  resultList[2].OperateDelayMs);
+        Assert.Equal("IED_T1PROT/PTTR1", resultList[3].LogicalNodeReference);
+        Assert.Equal(412, resultList[3].PickupSetting);
+        Assert.Null(resultList[3].OperateDelayMs);
+        Assert.Equal("IED_T1PROT/PTOC2", resultList[4].LogicalNodeReference);
+        Assert.Equal(1671, resultList[4].PickupSetting);
+        Assert.Equal(1000,  resultList[4].OperateDelayMs);
     }
     
     [Theory]
-    [InlineData(null, "1000")]
     [InlineData("abc", "1000")]
     [InlineData("-1", "1000")]
     [InlineData("NaN", "1000")]
     [InlineData("955", "-1")]
     public void TestInvalidProtectionSettings(string? pickup, string delay)
     {
-        var pickupVal = pickup is null ? "" : $"<Val>{pickup}</Val>";
-
         var xml = $$"""
                     <SCL xmlns="http://www.iec.ch/61850/2003/SCL">
                         <IED name="IED1">
                             <AccessPoint name="AP1">
                                 <Server>
                                     <LDevice inst="PROT">
-                                        <LN lnClass="PTOC" inst="1">
+                                        <LN lnClass="PTOC" lnType="PTOC_T" inst="1">
                                             <DOI name="StrVal">
                                                 <SDI name="setMag">
                                                     <DAI name="f">
-                                                        {{pickupVal}}
+                                                        <Val>{{pickup}}</Val>
                                                     </DAI>
                                                 </SDI>
                                             </DOI>
@@ -117,6 +138,7 @@ public class SclReaderTests
                                 </Server>
                             </AccessPoint>
                         </IED>
+                        {{Templates}}
                     </SCL>
                     """;
 
@@ -135,7 +157,7 @@ public class SclReaderTests
                             <AccessPoint name="AP1">
                                 <Server>
                                     <LDevice inst="PROT">
-                                        <LN lnClass="PTOC" inst="1">
+                                        <LN lnClass="PTOC" lnType="PTOC_T" inst="1">
                                             <DOI name="StrVal">
                                                 <SDI name="setMag">
                                                     <DAI name="f">
@@ -153,6 +175,7 @@ public class SclReaderTests
                                 </Server>
                             </AccessPoint>
                         </IED>
+                        {{Templates}}
                     </SCL>
                     """;
 
@@ -270,13 +293,13 @@ public class SclReaderTests
     [Fact]
     public void TestSettingsGroupTakesCorrectParameter()
     {
-        var xml = """
+        var xml = $$"""
                     <SCL xmlns="http://www.iec.ch/61850/2003/SCL">
                         <IED name="IED1">
                             <AccessPoint name="AP1">
                                 <Server>
                                     <LDevice inst="PROT">
-                                        <LN lnClass="PTOC" inst="1">
+                                        <LN lnClass="PTOC" lnType="PTOC_T" inst="1">
                                             <DOI name="StrVal">
                                                 <SDI name="setMag">
                                                     <DAI name="f">
@@ -296,6 +319,7 @@ public class SclReaderTests
                                 </Server>
                             </AccessPoint>
                         </IED>
+                        {{Templates}}
                     </SCL>
                     """;
         var reader = new SclReader();

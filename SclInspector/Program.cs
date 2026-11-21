@@ -52,7 +52,15 @@ try
     Console.WriteLine(groups);
 
     var logicalNodes = modelBrowser.ReadAllLogicalNodes(connection);
-    var logicalNodesWithDo = modelBrowser.ReadAllDataObjects(connection);
+    var iedLogicalNodesWithDo = modelBrowser.ReadAllDataObjects(connection);
+    var sclLogicalNodesWithDo = sclReader.FindExtendedDataObjectsInIed(xml, iedName);
+    
+    Console.WriteLine("Logical nodes of the scl file are:");
+    Console.WriteLine($"{"Logical node reference",-30} {"Data object name", -30} {"CDC", -10} {"Attributes", -40}");
+    foreach (var node in sclLogicalNodesWithDo)
+    {
+        Console.WriteLine($"{node.LogicalNodeReference,-30} {node.Name, -30} {node.Cdc, -10} {node.Attributes, -40}");
+    }
 
     Console.WriteLine("Logical nodes of the server are:");
     Console.WriteLine($"{"Logical device",-20} {"Node", -10} {"Prefix", 10} {"Class", -10} {"Inst", 10} {"Group", -25}");
@@ -94,7 +102,7 @@ try
         }
     }
     
-    foreach (var node in logicalNodesWithDo)
+    foreach (var node in iedLogicalNodesWithDo)
     {
         nodes.Add(node);
     }

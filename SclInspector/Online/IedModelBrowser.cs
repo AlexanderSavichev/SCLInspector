@@ -21,6 +21,16 @@ public class IedModelBrowser
         }
         return resultList;
     }
+    
+    private List<OnlineDataObject> ReadDataObjects(IedConnection connection, OnlineLogicalNode node)
+    {
+        var resultList = new List<OnlineDataObject>();
+        var nodePath = $"{node.LogicalDeviceName}/{node.LogicalNodeName}";
+        var dataObjects = connection.GetLogicalNodeDirectory(nodePath, ACSIClass.ACSI_CLASS_DATA_OBJECT)
+            .Select(dataObj => new OnlineDataObject(node.LogicalDeviceName, node.LogicalNodeName, dataObj));
+        resultList.AddRange(dataObjects);
+        return resultList;
+    }
 
     public List<OnlineLogicalNode> ReadAllLogicalNodes(IedConnection connection)
     {
@@ -31,16 +41,6 @@ public class IedModelBrowser
             resultList.AddRange(connection.GetLogicalDeviceDirectory(logicalDevice)
                 .Select(node => new OnlineLogicalNode(logicalDevice, node)));
         }
-        return resultList;
-    }
-
-    private List<OnlineDataObject> ReadDataObjects(IedConnection connection, OnlineLogicalNode node)
-    {
-        var resultList = new List<OnlineDataObject>();
-        var nodePath = $"{node.LogicalDeviceName}/{node.LogicalNodeName}";
-        var dataObjects = connection.GetLogicalNodeDirectory(nodePath, ACSIClass.ACSI_CLASS_DATA_OBJECT)
-            .Select(dataObj => new OnlineDataObject(node.LogicalDeviceName, node.LogicalNodeName, dataObj));
-        resultList.AddRange(dataObjects);
         return resultList;
     }
 
