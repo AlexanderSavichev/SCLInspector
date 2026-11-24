@@ -1,7 +1,6 @@
 ﻿using SclInspector.Models;
 using SclInspector.Reporting;
 using IEC61850.Client;
-using IEC61850.Common;
 using SclInspector.Analysis;
 using SclInspector.Online;
 using SclInspector.Parsing;
@@ -12,6 +11,7 @@ if (args.Length < 2)
     return 1;
 }
 
+Console.OutputEncoding = System.Text.Encoding.UTF8;
 var reportWriter = new SclReportWriter();
 var modelBrowser = new IedModelBrowser();
 var nodes = new List<OnlineDataObject>();
@@ -54,12 +54,25 @@ try
     var logicalNodes = modelBrowser.ReadAllLogicalNodes(connection);
     var iedLogicalNodesWithDo = modelBrowser.ReadAllDataObjects(connection);
     var sclLogicalNodesWithDo = sclReader.FindExtendedDataObjectsInIed(xml, iedName);
+    var sclNodesWithEquipment = sclReader.FindFunctionsForIed(xml, iedName);
+    
+    var nodeEquipmentReferenceDictionary = sclNodesWithEquipment
+        .ToDictionary(
+            node => node.NodeReference,
+            node => node.PathToEquipment);
     
     Console.WriteLine("Logical nodes of the scl file are:");
     Console.WriteLine($"{"Logical node reference",-30} {"Data object name", -30} {"CDC", -10} {"Attributes", -40}");
     foreach (var node in sclLogicalNodesWithDo)
     {
         Console.WriteLine($"{node.LogicalNodeReference,-30} {node.Name, -30} {node.Cdc, -10} {node.Attributes, -40}");
+    }
+    
+    Console.WriteLine("Logical nodes with equipment reference of the scl file are:");
+    Console.WriteLine($"{"Path To Equipment",-30} {"Equipment Description", -30} {"Node Reference", -20} {"Functions Description", -50}");
+    foreach (var node in sclNodesWithEquipment)
+    {
+        Console.WriteLine($"{node.PathToEquipment,-30} {node.EquipmentDescription, -30} {node.NodeReference, -20} {node.FunctionDescription, -50}");
     }
 
     Console.WriteLine("Logical nodes of the server are:");
@@ -90,15 +103,16 @@ try
         var protectionComparassionList = settingsAnalyzer.Compare(protectionSetsFromScl, protectionSetsFromServer, 0.1);
 
         Console.WriteLine($"Group #{group}");
-        Console.WriteLine($"{"LogicalNode Reference",-25} {"Parameter", -15} {"SclValue", 10} {"IedValue", 10} {"Unit", -30} {"Status", -15}");
+        Console.WriteLine($"{"Equipment Description",-15} {"LogicalNode Reference",-25} {"Parameter", -15} {"SclValue", 10} {"IedValue", 10} {"Unit", -30} {"Status", -15}");
         foreach (var settingComparison in protectionComparassionList)
         {
             var iedValue = settingComparison.IedValue?.ToString() ?? "-";
             var sclValue = settingComparison.SclValue?.ToString() ?? "-";
-            Console.WriteLine($"{settingComparison.LogicalNodeReference,-25} " +
+            var equipment = nodeEquipmentReferenceDictionary.GetValueOrDefault(settingComparison.LogicalNodeReference, "not bound");
+            Console.WriteLine($"{equipment,-15} " +
+                              $"{settingComparison.LogicalNodeReference,-25} " +
                               $"{settingComparison.Parameter, -15} {sclValue, 10} {iedValue, 10} " +
                               $"{settingComparison.Unit, -30} {settingComparison.Status, -15}");
-        
         }
     }
     

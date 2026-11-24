@@ -151,7 +151,6 @@ public class SclReader
                         }
                         strVal = parcedValue;
                     }
-                 
 
                     var strValUnit = strValXElement
                         ?.Elements(ns + "SDI")
@@ -298,6 +297,51 @@ public class SclReader
 
         return resultList;
     }
+
+    public List<EquipmentIEDReference> FindFunctionsForIed(string xml, string iedName)
+    {
+        XNamespace ns = NameSpace;
+        var resultList = new List<EquipmentIEDReference>();
+        var document = XDocument.Parse(xml);
+        var root = document.Root ?? throw new InvalidDataException("Root is missing");
+        if (root.Name != ns + "SCL")
+        {
+            throw new InvalidDataException("Expected SCL root element in the IEC 61850 namespace");
+        }
+
+        var lNodes = root.Descendants(ns + "LNode")
+            .Where(node => (string?)node.Attribute("iedName") == iedName);
+        
+        foreach (var node in lNodes)
+        {
+            var nodePrefix = (string?)node.Attribute("prefix");
+            if (String.IsNullOrWhiteSpace(nodePrefix))
+            {
+                nodePrefix = "";
+            }
+            
+            var nodeName = iedName + 
+                           ReadRequiredAttribute(node, "ldInst") + "/" +
+                           nodePrefix +
+                           ReadRequiredAttribute(node, "lnClass") +
+                           ReadRequiredAttribute(node, "lnInst");
+            
+            var equipmentReference = node.AncestorsAndSelf()
+                .Select(element => (string?)element.Attribute("name"))
+                .Where(name => name != null)
+                .Reverse();
+            
+            var equipmentReferenceText = string.Join("/", equipmentReference);
+
+            var equipmentDescription = (string?)node.Parent?.Attribute("desc");
+
+            var functionDescription = (string?)node.Attribute("desc");
+            
+            resultList.Add(new EquipmentIEDReference(equipmentReferenceText, equipmentDescription, nodeName, functionDescription));
+        }
+        
+        return resultList;
+    } 
 
     private static void ValidateXml(string xml)
     {

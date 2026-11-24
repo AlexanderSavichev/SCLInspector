@@ -333,4 +333,35 @@ public class SclReaderTests
         Assert.Equal(955, result[0].PickupSetting);
         Assert.Equal(1500, result[0].OperateDelayMs);
     }
+    
+    [Fact]
+    public void TestNodesAreConnectedToEquipment()
+    {
+        var nodes = new List<EquipmentIEDReference>();
+        var sclReader = new SclReader();
+        var path = Path.Combine(AppContext.BaseDirectory, "Samples", "project_307.scd");
+        var xml = File.ReadAllText(path);
+        nodes.AddRange(sclReader.FindFunctionsForIed(xml, "IED_T1"));
+
+        Assert.Contains(nodes, node => node.NodeReference == "IED_T1PROT/PTOC2");
+        var targetNodeWithReference = nodes.Find(node => node.NodeReference == "IED_T1PROT/PTOC2");
+        Assert.NotNull(targetNodeWithReference);
+        Assert.Equal("SS307/T1", targetNodeWithReference.PathToEquipment);
+    }
+    
+    [Fact]
+    public void TestFindFunctionsForIedSearchAncestors()
+    {
+        var nodes = new List<EquipmentIEDReference>();
+        var sclReader = new SclReader();
+        var path = Path.Combine(AppContext.BaseDirectory, "Samples", "project_307.scd");
+        var xml = File.ReadAllText(path);
+        nodes.AddRange(sclReader.FindFunctionsForIed(xml, "IED_HV_QT1"));
+        
+        Assert.Equal(6, nodes.Count);
+        Assert.Contains(nodes, node => node.NodeReference == "IED_HV_QT1CTRL/XCBR1");
+        var targetNodeWithReference = nodes.Find(node => node.NodeReference == "IED_HV_QT1CTRL/XCBR1");
+        Assert.NotNull(targetNodeWithReference);
+        Assert.Equal("SS307/HV/QT1/QA", targetNodeWithReference.PathToEquipment);
+    }
 }
