@@ -44,25 +44,98 @@ public class IedModelBrowser
         return resultList;
     }
 
-    public AnalogMeasurement ReadAnalogMeasurement(IedConnection connection, string dataObjectReference)
+    public List<ProtectionSettings> ReadProtectionSettingsFromIed(IedConnection connection, string iedName, int? settingsGroup)
     {
-        float value = connection.ReadFloatValue($"{dataObjectReference}.mag.f", FunctionalConstraint.MX);
-        Quality quality = connection.ReadQualityValue($"{dataObjectReference}.q", FunctionalConstraint.MX);
-        Timestamp time = connection.ReadTimestampValue($"{dataObjectReference}.t", FunctionalConstraint.MX);
-        
-        return new AnalogMeasurement(
-            dataObjectReference,  
-            value, 
-            quality.Validity, 
-            quality.Test, 
-            quality.OldData, 
-            quality.Substituted, 
-            time.AsDateTime(), 
-            time.ClockNotSynchronized,
-            time.ClockFailure);
+        var resultList = new List<ProtectionSettings>();
+        var groupParser = new GroupParser();
+        var logicalDevices = connection.GetServerDirectory();
+        foreach (var device in logicalDevices)
+        {
+            if (device.Equals(iedName))
+            {
+                var logicalNodes = connection.GetLogicalDeviceDirectory(device)
+                    .Select(node => new OnlineLogicalNode(device, node));
+                foreach (var node in logicalNodes)
+                {
+                    var lnName = LogicalNodeName.Parse(node.LogicalNodeName);
+                    var groupName = groupParser.NodeGroupDefiner(lnName.LnClass);
+                    var dataObjInNode = connection.GetLogicalNodeDirectory($"{iedName}/{lnName.Name}", ACSIClass.ACSI_CLASS_DATA_OBJECT);
+                    var isStrVal = dataObjInNode.Contains("StrVal");
+                    if (groupName == LogicalNodeGroup.Protection && isStrVal)
+                    {
+                        resultList.Add(ReadSingleProtectionSettings(connection, node.Reference, iedName, settingsGroup?? 1));
+                    }
+                }
+            }
+        }
+        return resultList;
     }
 
-    private ProtectionSettings ReadProtectionSettings(IedConnection connection, string logicalNodeReference, string iedName, int settingsGroup)
+    public ProtectionGroups CheckProtectionGroups(IedConnection connection, string reference)
+    {
+        var controlBlocks = connection.GetLogicalNodeDirectory($"{reference}/LLN0", ACSIClass.ACSI_CLASS_SGCB);
+
+        if (controlBlocks.Count == 0)
+        {
+            return new ProtectionGroups(0, 0);
+        }
+
+        uint numberOfGroups = connection.ReadValue($"{reference}/LLN0.SGCB.NumOfSG", FunctionalConstraint.SP).ToUint32();
+        uint activeGroup = connection.ReadValue($"{reference}/LLN0.SGCB.ActSG", FunctionalConstraint.SP).ToUint32();
+
+        return new ProtectionGroups((int)numberOfGroups, activeGroup);
+    }
+
+    public List<IedDataObject> ReadDataObjectsFromIed(IedConnection connection, string iedName)
+    {
+        var resultList = new List<IedDataObject>();
+        var groupParser = new GroupParser();
+        var logicalDevices = connection.GetServerDirectory();
+        foreach (var device in logicalDevices)
+        {
+            if (device.Equals(iedName))
+            {
+                var logicalNodes = connection.GetLogicalDeviceDirectory(device)
+                    .Where(node =>
+                    { 
+                        var lnName = LogicalNodeName.Parse(node);
+                        return groupParser.NodeGroupDefiner(lnName.LnClass) == LogicalNodeGroup.Protection;
+                    })
+                    .Select(node => new OnlineLogicalNode(device, node));
+                foreach (var node in logicalNodes)
+                {
+                    var lnName = LogicalNodeName.Parse(node.LogicalNodeName);
+                    var dataObjInNode = connection.GetLogicalNodeDirectory($"{iedName}/{lnName.Name}", ACSIClass.ACSI_CLASS_DATA_OBJECT);
+                    long? beh = null;
+                    if (dataObjInNode.Contains("Beh"))
+                    {
+                        beh = connection.ReadIntegerValue($"{iedName}/{lnName.Name}.Beh.stVal", FunctionalConstraint.ST);
+                    }
+
+                    foreach (var dataObj in dataObjInNode)
+                    {
+                        if (dataObj == "Str" || dataObj == "Op" || dataObj == "Tr")
+                        {
+                            bool value = connection.ReadBooleanValue($"{iedName}/{lnName.Name}.{dataObj}.general", FunctionalConstraint.ST);
+                            string reference = $"{iedName}/{lnName.Name}.{dataObj}";
+                            Quality quality = connection.ReadQualityValue($"{reference}.q", FunctionalConstraint.ST);
+                            Timestamp time = connection.ReadTimestampValue($"{reference}.t", FunctionalConstraint.ST);
+                            resultList.Add(new IedDataObject(lnName.Name, 
+                                beh ?? 0, 
+                                dataObj, 
+                                value, 
+                                quality, 
+                                time.AsDateTime().ToLocalTime(),
+                                !time.ClockNotSynchronized));
+                        }
+                    }
+                }
+            }
+        }
+        return resultList;
+        
+    }
+      private ProtectionSettings ReadSingleProtectionSettings(IedConnection connection, string logicalNodeReference, string iedName, int settingsGroup)
     {
         var groups = CheckProtectionGroups(connection, iedName);
 
@@ -126,47 +199,5 @@ public class IedModelBrowser
         }
         
         return new ProtectionSettings(logicalNodeReference, strVal, tripVal, resultUnitText, minVal, maxVal, stepSize);
-    }
-
-    public List<ProtectionSettings> ReadProtectionSettingsFromIed(IedConnection connection, string iedName, int? settingsGroup)
-    {
-        var resultList = new List<ProtectionSettings>();
-        var groupParser = new GroupParser();
-        var logicalDevices = connection.GetServerDirectory();
-        foreach (var device in logicalDevices)
-        {
-            if (device.Equals(iedName))
-            {
-                var logicalNodes = connection.GetLogicalDeviceDirectory(device)
-                    .Select(node => new OnlineLogicalNode(device, node));
-                foreach (var node in logicalNodes)
-                {
-                    var lnName = LogicalNodeName.Parse(node.LogicalNodeName);
-                    var groupName = groupParser.NodeGroupDefiner(lnName.LnClass);
-                    var dataObjInNode = connection.GetLogicalNodeDirectory($"{iedName}/{lnName.Name}", ACSIClass.ACSI_CLASS_DATA_OBJECT);
-                    var isStrVal = dataObjInNode.Contains("StrVal");
-                    if (groupName == LogicalNodeGroup.Protection && isStrVal)
-                    {
-                        resultList.Add(ReadProtectionSettings(connection, node.Reference, iedName, settingsGroup?? 1));
-                    }
-                }
-            }
-        }
-        return resultList;
-    }
-
-    public ProtectionGroups CheckProtectionGroups(IedConnection connection, string reference)
-    {
-        var controlBlocks = connection.GetLogicalNodeDirectory($"{reference}/LLN0", ACSIClass.ACSI_CLASS_SGCB);
-
-        if (controlBlocks.Count == 0)
-        {
-            return new ProtectionGroups(0, 0);
-        }
-
-        uint numberOfGroups = connection.ReadValue($"{reference}/LLN0.SGCB.NumOfSG", FunctionalConstraint.SP).ToUint32();
-        uint activeGroup = connection.ReadValue($"{reference}/LLN0.SGCB.ActSG", FunctionalConstraint.SP).ToUint32();
-
-        return new ProtectionGroups((int)numberOfGroups, activeGroup);
     }
 }

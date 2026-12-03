@@ -20,6 +20,7 @@ var pathReport = "logical-nodes-report.txt";
 var sclReader = new SclReader();
 var groupParser = new GroupParser();
 var settingsAnalyzer = new ProtectionSettingsAnalyzer();
+var analyser = new IedAnalyzer();
 var sclPath = args[0];
 var iedName = args[1];
 
@@ -53,6 +54,7 @@ try
 
     var logicalNodes = modelBrowser.ReadAllLogicalNodes(connection);
     var iedLogicalNodesWithDo = modelBrowser.ReadAllDataObjects(connection);
+    var iedDataObjects = modelBrowser.ReadDataObjectsFromIed(connection, logicalDeviceName);
     var sclLogicalNodesWithDo = sclReader.FindExtendedDataObjectsInIed(xml, iedName);
     var sclNodesWithEquipment = sclReader.FindFunctionsForIed(xml, iedName);
     
@@ -84,6 +86,25 @@ try
         Console.WriteLine($"{node.LogicalDeviceName,-20} " +
                           $"{node.LogicalNodeName, -10} {lnNames.Prefix, 10} {lnNames.LnClass, -10} " +
                           $"{lnNames.Inst, 10} {groupName, -25}");
+    }
+    
+    Console.WriteLine("Data objects of the server are:");
+    Console.WriteLine($"{"Node Ref",-10} {"DO Behavior", -15} {"DO Name", -10} {"Has Value", -10} {"Validity", -15}" +
+                      $" {"Is Outdated", -15} {"Is In Test", -15} {"Local Time", -25} {"Syncronized", -10}");
+    foreach (var dataObject in iedDataObjects)
+    {
+        Console.WriteLine($"{dataObject.NodeReference,-10} {$"Beh={dataObject.DataObjBehavior}", -15} {dataObject.DataObjName, -10} " +
+                          $"{dataObject.DataObjHasValue, -10} {dataObject.DataObjQuality.Validity, -15}" +
+                          $" {dataObject.DataObjQuality.OldData, -15} {dataObject.DataObjQuality.Test, -15} {dataObject.LocalTime, -25} {dataObject.IsSyncronized, -10}");
+    }
+    
+    Console.WriteLine("Data objects validation of the server are:");
+    Console.WriteLine($"{"Node Ref",-10} {"DO Behavior", -15} {"DO Name", -10} {"Has Value", -10} {"Validity", -15}" +
+                      $" {"Is Outdated", -30}");
+    foreach (var dataObject in iedDataObjects)
+    {
+        Console.WriteLine($"{dataObject.NodeReference,-10} {$"Beh={dataObject.DataObjBehavior}", -15} {dataObject.DataObjName, -10} " +
+                          $" {analyser.ValidityDefiner(dataObject), -30}");
     }
 
     for (int group = 1; group <= Math.Max(1, groups.NumberOfGroups); group++)
